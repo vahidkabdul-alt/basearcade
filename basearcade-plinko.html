@@ -1,0 +1,1536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BaseArcade — Plinko</title>
+<script src="https://unpkg.com/viem@2.21.6/dist/viem.umd.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #080b12;
+  --surface: #0e1420;
+  --surface2: #131928;
+  --border: #1c2538;
+  --border2: #243048;
+  --blue: #1a6cff;
+  --blue2: #3d8fff;
+  --cyan: #00c8e0;
+  --gold: #f0a500;
+  --gold2: #ffc940;
+  --green: #00c97a;
+  --red: #ff4757;
+  --text: #e4eaf5;
+  --text2: #8898b8;
+  --text3: #4a5878;
+  --white: #ffffff;
+  --glow-blue: 0 0 24px rgba(26,108,255,0.35);
+  --glow-cyan: 0 0 20px rgba(0,200,224,0.3);
+  --glow-gold: 0 0 24px rgba(240,165,0,0.4);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --radius-xs: 6px;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'DM Sans', sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Subtle noise texture overlay */
+body::after {
+  content:'';
+  position:fixed; inset:0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events:none; z-index:9999; opacity:0.4;
+}
+
+/* Grid bg */
+body::before {
+  content:'';
+  position:fixed; inset:0;
+  background-image:
+    linear-gradient(rgba(26,108,255,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(26,108,255,0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+  pointer-events:none; z-index:0;
+}
+
+/* ── LAYOUT ─────────────────────────────────────── */
+.app {
+  position:relative; z-index:1;
+  max-width:1280px;
+  margin:0 auto;
+  padding:16px;
+  display:grid;
+  grid-template-columns: 300px 1fr 300px;
+  grid-template-rows: auto 1fr;
+  gap:14px;
+  min-height:100vh;
+}
+
+/* ── HEADER ─────────────────────────────────────── */
+header {
+  grid-column: 1/-1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 20px;
+  display:flex; align-items:center; justify-content:space-between;
+  gap:12px;
+}
+
+.logo {
+  font-family:'Syne', sans-serif;
+  font-size:1.6rem;
+  font-weight:800;
+  letter-spacing:-0.5px;
+  color: var(--white);
+  display:flex; align-items:center; gap:2px;
+}
+.logo-base { color: var(--blue2); }
+.logo-arcade { color: var(--white); }
+.logo-dot { width:8px; height:8px; background:var(--cyan); border-radius:50%; margin-left:4px; box-shadow: 0 0 8px var(--cyan); animation: blink 2s ease infinite; }
+@keyframes blink { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.8)} }
+
+.header-center {
+  display:flex; align-items:center; gap:24px;
+}
+
+.total-xp-header {
+  display:flex; align-items:center; gap:10px;
+  background:rgba(240,165,0,0.08);
+  border:1px solid rgba(240,165,0,0.2);
+  border-radius:100px;
+  padding:6px 16px 6px 10px;
+}
+.xp-icon {
+  width:28px; height:28px;
+  background: linear-gradient(135deg,#f0a500,#ffc940);
+  border-radius:50%;
+  display:flex; align-items:center; justify-content:center;
+  font-size:0.65rem; font-weight:700; color:#000; font-family:'DM Mono',monospace;
+  flex-shrink:0;
+}
+.xp-header-label { font-size:0.65rem; color:var(--text2); font-family:'DM Mono',monospace; letter-spacing:1.5px; text-transform:uppercase; }
+.xp-header-val { font-family:'DM Mono',monospace; font-size:1.1rem; font-weight:500; color:var(--gold2); letter-spacing:1px; }
+
+.chain-pill {
+  display:flex; align-items:center; gap:7px;
+  background:rgba(0,200,224,0.07);
+  border:1px solid rgba(0,200,224,0.2);
+  padding:6px 14px;
+  border-radius:100px;
+  font-size:0.72rem; font-family:'DM Mono',monospace;
+  color:var(--cyan); letter-spacing:1px;
+}
+.chain-live { width:7px; height:7px; border-radius:50%; background:var(--green); box-shadow:0 0 8px var(--green); animation:blink 2s infinite; }
+
+/* ── WALLET BUTTON ─────────────────────────────── */
+.wallet-btn {
+  display:flex; align-items:center; gap:8px;
+  background:linear-gradient(135deg, var(--blue) 0%, #1255cc 100%);
+  border:none; color:#fff;
+  padding:8px 18px; border-radius:var(--radius-sm);
+  font-family:'DM Sans',sans-serif; font-size:0.82rem; font-weight:600;
+  cursor:pointer; transition:all 0.18s ease;
+  white-space:nowrap; letter-spacing:0.2px;
+}
+.wallet-btn:hover { transform:translateY(-1px); box-shadow:var(--glow-blue); }
+.wallet-btn.connected {
+  background:rgba(0,201,122,0.1);
+  border:1px solid rgba(0,201,122,0.3);
+  color:var(--green);
+}
+.wallet-btn-icon { width:18px; height:18px; border-radius:4px; flex-shrink:0; }
+
+/* ── WALLET MODAL ──────────────────────────────── */
+.modal-overlay {
+  position:fixed; inset:0;
+  background:rgba(0,0,0,0.75);
+  backdrop-filter:blur(8px);
+  z-index:10000;
+  display:flex; align-items:center; justify-content:center;
+  opacity:0; pointer-events:none;
+  transition:opacity 0.2s ease;
+}
+.modal-overlay.open { opacity:1; pointer-events:all; }
+
+.modal {
+  background:var(--surface);
+  border:1px solid var(--border2);
+  border-radius:18px;
+  width:420px; max-width:95vw;
+  padding:28px;
+  transform:translateY(16px) scale(0.97);
+  transition:transform 0.25s cubic-bezier(.34,1.3,.64,1);
+  box-shadow:0 32px 80px rgba(0,0,0,0.6);
+}
+.modal-overlay.open .modal { transform:translateY(0) scale(1); }
+
+.modal-title {
+  font-family:'Syne',sans-serif;
+  font-size:1.25rem; font-weight:800;
+  margin-bottom:6px; color:var(--white);
+}
+.modal-sub { font-size:0.8rem; color:var(--text2); margin-bottom:22px; line-height:1.5; }
+
+.wallet-option {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:13px 16px;
+  border:1px solid var(--border);
+  border-radius:var(--radius-sm);
+  margin-bottom:8px;
+  cursor:pointer;
+  transition:all 0.15s ease;
+  background:var(--surface2);
+}
+.wallet-option:hover { border-color:var(--blue2); background:rgba(26,108,255,0.07); transform:translateX(2px); }
+.wallet-option-left { display:flex; align-items:center; gap:12px; }
+.wallet-logo { width:36px; height:36px; border-radius:10px; object-fit:cover; flex-shrink:0; }
+.wallet-logo-placeholder {
+  width:36px; height:36px; border-radius:10px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:1rem; flex-shrink:0;
+}
+.wallet-name { font-size:0.9rem; font-weight:600; color:var(--text); }
+.wallet-status {
+  font-size:0.68rem; font-family:'DM Mono',monospace;
+  padding:3px 8px; border-radius:20px;
+  font-weight:500;
+}
+.wallet-status.detected { background:rgba(0,201,122,0.12); color:var(--green); border:1px solid rgba(0,201,122,0.25); }
+.wallet-status.not-installed { background:rgba(74,88,120,0.3); color:var(--text3); border:1px solid var(--border); }
+
+.modal-close {
+  position:absolute; top:16px; right:16px;
+  background:var(--surface2); border:1px solid var(--border);
+  border-radius:50%; width:30px; height:30px;
+  display:flex; align-items:center; justify-content:center;
+  cursor:pointer; color:var(--text2); font-size:1rem;
+  transition:all 0.15s;
+}
+.modal-close:hover { color:var(--text); border-color:var(--border2); }
+.modal { position:relative; }
+
+/* ── LEFT PANEL ─────────────────────────────────── */
+.left-panel { display:flex; flex-direction:column; gap:12px; }
+
+.panel {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  padding:18px;
+}
+.ptitle {
+  font-size:0.65rem; font-weight:600; letter-spacing:2px;
+  color:var(--text3); text-transform:uppercase;
+  font-family:'DM Mono',monospace;
+  margin-bottom:14px;
+  padding-bottom:10px;
+  border-bottom:1px solid var(--border);
+}
+
+/* Profile panel */
+.profile-addr {
+  display:flex; align-items:center; gap:8px;
+  background:var(--surface2); border:1px solid var(--border);
+  border-radius:var(--radius-sm); padding:8px 12px;
+  font-family:'DM Mono',monospace; font-size:0.72rem; color:var(--cyan);
+  margin-bottom:14px; display:none;
+}
+.profile-addr.show { display:flex; }
+.addr-dot { width:7px; height:7px; border-radius:50%; background:var(--green); box-shadow:0 0 6px var(--green); flex-shrink:0; }
+
+.xp-big {
+  text-align:center; padding:6px 0 12px;
+}
+.xp-num {
+  font-family:'Syne',sans-serif; font-size:3.2rem; font-weight:800; line-height:1;
+  color:var(--gold2);
+  text-shadow: 0 0 40px rgba(255,201,64,0.25);
+}
+.xp-unit { font-size:0.7rem; color:var(--text2); letter-spacing:3px; font-family:'DM Mono',monospace; margin-top:4px; font-weight:400; }
+
+.level-row { display:flex; justify-content:space-between; align-items:center; font-size:0.7rem; color:var(--text2); font-family:'DM Mono',monospace; margin-bottom:5px; }
+.level-cur { color:var(--blue2); font-weight:500; }
+.xp-track { height:5px; background:var(--border2); border-radius:3px; overflow:hidden; }
+.xp-fill { height:100%; background:linear-gradient(90deg,var(--blue),var(--cyan)); border-radius:3px; transition:width 0.9s cubic-bezier(.34,1.3,.64,1); }
+
+/* Plays Left panel */
+.plays-display {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:12px;
+}
+.plays-circle {
+  width:70px; height:70px; flex-shrink:0;
+  border-radius:50%;
+  background: conic-gradient(var(--blue) calc(var(--pct,100) * 1%), var(--border2) 0);
+  display:flex; align-items:center; justify-content:center;
+  position:relative;
+}
+.plays-circle::after {
+  content:'';
+  position:absolute; inset:6px;
+  background:var(--surface);
+  border-radius:50%;
+}
+.plays-inner {
+  position:relative; z-index:1;
+  text-align:center;
+}
+.plays-count {
+  font-family:'Syne',sans-serif; font-size:1.6rem; font-weight:800; color:var(--white); line-height:1;
+}
+.plays-max { font-size:0.55rem; color:var(--text3); font-family:'DM Mono',monospace; }
+.plays-info { flex:1; }
+.plays-label { font-size:0.8rem; font-weight:600; color:var(--text); margin-bottom:4px; }
+.plays-sub { font-size:0.7rem; color:var(--text2); line-height:1.4; }
+.plays-sub b { color:var(--cyan); font-weight:500; }
+
+.refill-timer {
+  display:flex; align-items:center; gap:6px;
+  background:rgba(0,200,224,0.06);
+  border:1px solid rgba(0,200,224,0.15);
+  border-radius:var(--radius-xs);
+  padding:7px 11px;
+  margin-top:12px;
+  font-size:0.72rem; font-family:'DM Mono',monospace;
+  color:var(--cyan);
+}
+.refill-timer.hidden { display:none; }
+.refill-icon { font-size:0.8rem; }
+#refillCountdown { font-weight:500; }
+
+/* Stats panel */
+.stat-row { display:flex; justify-content:space-between; align-items:center; padding:7px 0; border-bottom:1px solid var(--border); }
+.stat-row:last-child { border-bottom:none; }
+.stat-k { font-size:0.75rem; color:var(--text2); }
+.stat-v { font-size:0.8rem; font-family:'DM Mono',monospace; font-weight:500; color:var(--text); }
+.stat-v.hi { color:var(--gold2); }
+.stat-v.grn { color:var(--green); }
+
+/* ── CENTER ─────────────────────────────────────── */
+.game-area {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  overflow:hidden;
+  display:flex; flex-direction:column;
+  position:relative;
+}
+.game-topbar {
+  padding:10px 16px;
+  border-bottom:1px solid var(--border);
+  display:flex; align-items:center; justify-content:space-between;
+  flex-shrink:0;
+}
+.game-topbar-left { font-size:0.68rem; font-family:'DM Mono',monospace; color:var(--text3); letter-spacing:1.5px; }
+.balls-counter {
+  font-size:0.72rem; font-family:'DM Mono',monospace; color:var(--cyan);
+  display:flex; align-items:center; gap:6px;
+}
+.ball-dot { width:8px; height:8px; border-radius:50%; background:var(--cyan); box-shadow:0 0 6px var(--cyan); }
+
+#gameCanvas { display:block; flex:1; width:100%; cursor:default; }
+
+/* PLAY BUTTON */
+.play-btn-wrap {
+  padding:14px 16px;
+  border-top:1px solid var(--border);
+  display:flex; align-items:center; gap:12px;
+  flex-shrink:0;
+}
+.play-btn {
+  flex:1;
+  background:linear-gradient(135deg, var(--blue) 0%, #1255cc 100%);
+  border:none; color:#fff;
+  padding:14px 24px;
+  border-radius:var(--radius-sm);
+  font-family:'Syne',sans-serif; font-size:1.1rem; font-weight:700;
+  letter-spacing:1px; cursor:pointer;
+  transition:all 0.18s ease;
+  position:relative; overflow:hidden;
+  display:flex; align-items:center; justify-content:center; gap:10px;
+}
+.play-btn::before {
+  content:'';
+  position:absolute; top:-50%; left:-50%;
+  width:200%; height:200%;
+  background:radial-gradient(circle, rgba(255,255,255,0.12) 0%, transparent 60%);
+  opacity:0; transition:opacity 0.3s;
+}
+.play-btn:hover:not(:disabled) { transform:translateY(-2px); box-shadow:var(--glow-blue); }
+.play-btn:hover:not(:disabled)::before { opacity:1; }
+.play-btn:active:not(:disabled) { transform:translateY(0); }
+.play-btn:disabled {
+  background:var(--surface2);
+  border:1px solid var(--border2);
+  color:var(--text3);
+  cursor:not-allowed;
+  transform:none; box-shadow:none;
+}
+.play-btn:disabled::before { display:none; }
+.play-btn.countdown {
+  background:rgba(255,71,87,0.08);
+  border:1px solid rgba(255,71,87,0.25);
+  color:var(--red);
+}
+
+
+
+/* TX Status */
+.tx-bar {
+  margin:0 16px 12px;
+  padding:10px 14px;
+  border-radius:var(--radius-xs);
+  font-size:0.73rem; font-family:'DM Mono',monospace;
+  display:none; align-items:center; gap:8px; line-height:1.4;
+}
+.tx-bar.show { display:flex; }
+.tx-bar.pending { background:rgba(240,165,0,0.08); border:1px solid rgba(240,165,0,0.25); color:var(--gold); }
+.tx-bar.ok { background:rgba(0,201,122,0.08); border:1px solid rgba(0,201,122,0.25); color:var(--green); }
+.tx-bar.err { background:rgba(255,71,87,0.08); border:1px solid rgba(255,71,87,0.25); color:var(--red); }
+.tx-spin { width:12px; height:12px; border:2px solid currentColor; border-top-color:transparent; border-radius:50%; animation:spin 0.75s linear infinite; flex-shrink:0; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* ── RIGHT PANEL ─────────────────────────────────── */
+.right-panel { display:flex; flex-direction:column; gap:12px; }
+
+.history-list { display:flex; flex-direction:column; gap:5px; max-height:210px; overflow-y:auto; }
+.history-list::-webkit-scrollbar { width:3px; }
+.history-list::-webkit-scrollbar-track { background:transparent; }
+.history-list::-webkit-scrollbar-thumb { background:var(--border2); border-radius:2px; }
+.history-item {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:8px 10px; border-radius:var(--radius-xs);
+  background:var(--surface2); font-size:0.72rem;
+  animation:fadeSlide 0.25s ease;
+}
+@keyframes fadeSlide { from{opacity:0;transform:translateX(8px)} to{opacity:1;transform:none} }
+.h-label { color:var(--text2); font-family:'DM Mono',monospace; font-size:0.68rem; }
+.h-xp { font-family:'DM Mono',monospace; font-weight:500; }
+.h-xp.top { color:var(--gold2); }
+.h-xp.mid { color:var(--cyan); }
+.h-xp.low { color:var(--text2); }
+
+.lb-item {
+  display:flex; align-items:center; gap:10px;
+  padding:9px 10px; border-radius:var(--radius-xs);
+  background:var(--surface2); margin-bottom:5px;
+}
+.lb-rank { font-family:'Syne',sans-serif; font-size:0.9rem; font-weight:800; width:22px; text-align:center; flex-shrink:0; }
+.lb-rank.r1 { color:var(--gold2); }
+.lb-rank.r2 { color:#b0b0c0; }
+.lb-rank.r3 { color:#cd7f32; }
+.lb-rank.rn { color:var(--text3); }
+.lb-addr { font-family:'DM Mono',monospace; font-size:0.68rem; color:var(--text2); flex:1; }
+.lb-xp { font-family:'DM Mono',monospace; font-size:0.82rem; font-weight:500; color:var(--gold2); }
+
+/* Bucket guide */
+.bucket-guide { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.bg-item {
+  background:var(--surface2); border:1px solid var(--border);
+  border-radius:var(--radius-xs); padding:9px 8px; text-align:center;
+}
+.bg-xp { font-family:'Syne',sans-serif; font-size:1.1rem; font-weight:800; }
+.bg-tag { font-size:0.6rem; color:var(--text3); font-family:'DM Mono',monospace; letter-spacing:1px; margin-top:1px; }
+
+/* ── POPUPS ─────────────────────────────────────── */
+.xp-popup {
+  position:fixed; pointer-events:none;
+  font-family:'Syne',sans-serif; font-size:1.8rem; font-weight:800;
+  color:var(--gold2);
+  text-shadow:0 0 20px rgba(255,201,64,0.6);
+  z-index:9998;
+  animation:xpFloat 1.6s ease forwards;
+}
+@keyframes xpFloat {
+  0%   { opacity:0; transform:translateY(0) scale(0.6); }
+  15%  { opacity:1; transform:translateY(-15px) scale(1.15); }
+  60%  { opacity:1; transform:translateY(-50px) scale(1); }
+  100% { opacity:0; transform:translateY(-90px) scale(0.85); }
+}
+.confetti-p {
+  position:fixed; pointer-events:none; z-index:9997;
+  border-radius:2px; animation:cfall 1.4s ease forwards;
+}
+@keyframes cfall {
+  0%   { opacity:1; transform:translateY(-10px) rotate(0deg); }
+  100% { opacity:0; transform:translateY(180px) rotate(600deg); }
+}
+
+/* Responsive */
+@media (max-width:960px) {
+  .app { grid-template-columns:1fr; }
+  .left-panel,.right-panel { display:none; }
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ── HEADER ─── -->
+  <header>
+    <div class="logo">
+      <span class="logo-base">Base</span><span class="logo-arcade">Arcade</span>
+      <div class="logo-dot"></div>
+    </div>
+
+    <div class="header-center">
+      <button disabled style="
+        display:flex; align-items:center; gap:10px;
+        background:rgba(255,255,255,0.04);
+        border:1px solid var(--border2);
+        border-radius:100px;
+        padding:6px 16px 6px 10px;
+        cursor:not-allowed;
+        opacity:0.6;
+      ">
+        <div style="
+          width:28px; height:28px;
+          background:linear-gradient(135deg,#1a6cff,#00c8e0);
+          border-radius:50%;
+          display:flex; align-items:center; justify-content:center;
+          font-size:0.75rem;
+        ">🎮</div>
+        <div>
+          <div style="font-size:0.65rem;color:var(--text2);font-family:'DM Mono',monospace;letter-spacing:1.5px;text-transform:uppercase;">More Games</div>
+          <div style="font-family:'DM Mono',monospace;font-size:0.82rem;color:var(--text3);">Coming Soon</div>
+        </div>
+      </button>
+      <div class="chain-pill">
+        <div class="chain-live"></div>
+        BASE MAINNET
+      </div>
+    </div>
+
+    <button class="wallet-btn" id="walletBtn" onclick="walletBtnClick()">
+      <svg class="wallet-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 14a1 1 0 1 1-2 0 1 1 0 0 1 2 0z" fill="currentColor"/><path d="M22 11V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2"/></svg>
+      Connect Wallet
+    </button>
+  </header>
+
+  <!-- ── LEFT PANEL ─── -->
+  <div class="left-panel">
+
+    <div class="panel">
+      <div class="ptitle">Player Profile</div>
+      <div class="profile-addr" id="profileAddr">
+        <div class="addr-dot"></div>
+        <span id="addrText">—</span>
+      </div>
+      <div class="xp-big">
+        <div class="xp-num" id="xpBig">0</div>
+        <div class="xp-unit">TOTAL XP EARNED</div>
+      </div>
+      <div class="level-row">
+        <span class="level-cur" id="lvlLabel">Level 1</span>
+        <span id="lvlNext">→ 500 XP</span>
+      </div>
+      <div class="xp-track"><div class="xp-fill" id="xpFill" style="width:0%"></div></div>
+    </div>
+
+    <div class="panel">
+      <div class="ptitle">Plays Available</div>
+      <div class="plays-display">
+        <div class="plays-circle" id="playsCircle" style="--pct:100">
+          <div class="plays-inner">
+            <div class="plays-count" id="playsCount">3</div>
+            <div class="plays-max">/10</div>
+          </div>
+        </div>
+        <div class="plays-info">
+          <div class="plays-label">Plays Left</div>
+          <div class="plays-sub">Each play costs <b>1 play credit</b>.<br>+1 credit every <b>3 minutes</b>.</div>
+        </div>
+      </div>
+      <div class="refill-timer hidden" id="refillTimer">
+        <span class="refill-icon">⏱</span>
+        Next play in <span id="refillCountdown">3:00</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="ptitle">Session Stats</div>
+      <div class="stat-row"><span class="stat-k">Games Played</span><span class="stat-v" id="stGames">0</span></div>
+      <div class="stat-row"><span class="stat-k">Best Drop</span><span class="stat-v hi" id="stBest">—</span></div>
+      <div class="stat-row"><span class="stat-k">Average XP</span><span class="stat-v" id="stAvg">—</span></div>
+      <div class="stat-row"><span class="stat-k">Jackpots</span><span class="stat-v grn" id="stJackpots">0</span></div>
+    </div>
+
+  </div>
+
+  <!-- ── GAME CENTER ─── -->
+  <div class="game-area">
+    <div class="game-topbar">
+      <div class="game-topbar-left">PLINKO · 12 ROWS · BASE CHAIN</div>
+      <div class="balls-counter" style="display:none">
+        <div class="ball-dot"></div>
+        <span id="ballsCounter">0 BALLS IN PLAY</span>
+      </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="tx-bar" id="txBar">
+      <div class="tx-spin" id="txSpin"></div>
+      <span id="txMsg">Confirming on Base...</span>
+    </div>
+
+    <div class="play-btn-wrap">
+      <button class="play-btn" id="playBtn" onclick="handlePlay()">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        PLAY
+      </button>
+    </div>
+  </div>
+
+  <!-- ── RIGHT PANEL ─── -->
+  <div class="right-panel">
+
+    <div class="panel">
+      <div class="ptitle">Drop History</div>
+      <div class="history-list" id="historyList">
+        <div style="text-align:center;color:var(--text3);font-size:0.72rem;font-family:'DM Mono',monospace;padding:18px 0">No drops yet</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="ptitle">Leaderboard</div>
+      <div id="leaderboard"></div>
+    </div>
+
+    <div class="panel">
+      <div class="ptitle">XP Bucket Guide</div>
+      <div class="bucket-guide">
+        <div class="bg-item" style="border-color:rgba(240,165,0,0.35)">
+          <div class="bg-xp" style="color:var(--gold2)">500</div>
+          <div class="bg-tag">JACKPOT</div>
+        </div>
+        <div class="bg-item" style="border-color:rgba(0,200,224,0.3)">
+          <div class="bg-xp" style="color:var(--cyan)">200</div>
+          <div class="bg-tag">GREAT</div>
+        </div>
+        <div class="bg-item" style="border-color:rgba(26,108,255,0.3)">
+          <div class="bg-xp" style="color:var(--blue2)">100</div>
+          <div class="bg-tag">GOOD</div>
+        </div>
+        <div class="bg-item">
+          <div class="bg-xp" style="color:var(--text2)">25</div>
+          <div class="bg-tag">BASIC</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ── WALLET MODAL ─── -->
+<div class="modal-overlay" id="walletModal" onclick="closeWalletModal(event)">
+  <div class="modal">
+    <button class="modal-close" onclick="closeWalletModalBtn()">✕</button>
+    <div class="modal-title">Connect your wallet</div>
+    <div class="modal-sub">Select a wallet to connect to BaseArcade. Only Base Mainnet is supported.</div>
+
+    <div id="walletList"></div>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────────────────────
+// STATE
+// ─────────────────────────────────────────────────────────────
+const S = {
+  connected: false,
+  wallet: null,
+  totalXP: 0,
+  gamesPlayed: 0,
+  bestDrop: 0,
+  jackpots: 0,
+  history: [],
+  dropping: false,
+  playsLeft: 10,
+  maxPlays: 10,
+  refillInterval: null,
+  refillSecsLeft: 0,
+  countdownInterval: null,
+};
+
+let ETH_PRICE_USD = 0;
+
+async function fetchEthPrice() {
+  try {
+    const res = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd');
+    const json = await res.json();
+    ETH_PRICE_USD = json.ethereum.usd;
+  } catch(e) {
+    ETH_PRICE_USD = 2000; // fallback
+  }
+}
+const CONTRACT_ADDRESS = '0x35FB7E1132aF523890A120D6c93B7dEf9E479a48';
+const CONTRACT_ABI = [
+  {
+    name: 'play',
+    type: 'function',
+    stateMutability: 'payable',
+    inputs: [],
+    outputs: []
+  },
+  {
+    name: 'getPlayer',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [{ name: 'addr', type: 'address' }],
+    outputs: [
+      { name: 'totalXP',     type: 'uint256' },
+      { name: 'gamesPlayed', type: 'uint256' },
+      { name: 'bestDrop',    type: 'uint256' },
+      { name: 'playsLeft',   type: 'uint8'   },
+      { name: 'nextRefillIn',type: 'uint256' }
+    ]
+  },
+  {
+    name: 'BallDropped',
+    type: 'event',
+    inputs: [
+      { name: 'player',  type: 'address', indexed: true  },
+      { name: 'bucket',  type: 'uint8',   indexed: false },
+      { name: 'xp',      type: 'uint16',  indexed: false },
+      { name: 'totalXP', type: 'uint256', indexed: false }
+    ]
+  }
+];
+
+const BUCKET_XP = [25, 50, 100, 200, 500, 200, 100, 50, 25];
+const LEVELS = [
+  0,       // Level 1  — starter
+  200,     // Level 2  — 200 XP
+  500,     // Level 3  — 500 XP
+  1000,    // Level 4  — 1,000 XP
+  2000,    // Level 5  — 2,000 XP
+  4000,    // Level 6  — 4,000 XP
+  8000,    // Level 7  — 8,000 XP
+  15000,   // Level 8  — 15,000 XP
+  28000,   // Level 9  — 28,000 XP
+  50000,   // Level 10 — 50,000 XP
+  90000,   // Level 11 — 90,000 XP
+  150000,  // Level 12 — 150,000 XP
+  250000,  // Level 13 — 250,000 XP
+  400000,  // Level 14 — 400,000 XP
+  650000,  // Level 15 — 650,000 XP — max
+];
+
+// ─────────────────────────────────────────────────────────────
+// CANVAS / PHYSICS
+// ─────────────────────────────────────────────────────────────
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let W, H, PEG_R, BALL_R, SPACING;
+let pegs = [], buckets = [], balls = [];
+
+function resize() {
+  const parent = canvas.parentElement;
+  W = canvas.width  = parent.clientWidth;
+  H = canvas.height = Math.max(parent.clientHeight - 100, 480);
+  buildBoard();
+}
+
+function buildBoard() {
+  pegs = []; buckets = [];
+  PEG_R  = Math.max(4, W * 0.011);
+  BALL_R = PEG_R * 0.8;
+  const rows = 10;
+  const topPad  = H * 0.05;
+  const botPad  = H * 0.28;
+  SPACING = W * 0.068;
+
+  for (let row = 0; row < rows; row++) {
+    const cols = row + 4;
+    const rowW = (cols - 1) * SPACING;
+    const x0   = (W - rowW) / 2;
+    for (let c = 0; c < cols; c++) {
+      pegs.push({ x: x0 + c * SPACING, y: topPad + row * SPACING, r: PEG_R, ht: 0 });
+    }
+  }
+
+  const n  = BUCKET_XP.length;
+  const bw = (W * 0.86) / n;
+  const bx = W * 0.07;
+  const by = H - H * 0.10;
+  for (let i = 0; i < n; i++) {
+    buckets.push({ x: bx + i * bw, y: by, w: bw - 2, h: H * 0.10, xp: BUCKET_XP[i], fl: 0 });
+  }
+}
+
+const G = 0.28, BOUNCE = 0.40, FRIC = 0.986;
+
+function spawnBall(xOff) {
+  // Clamp spawn position to always be within pyramid width
+  const maxJitter = SPACING * 0.3;
+  const clampedOff = Math.max(-maxJitter, Math.min(maxJitter, xOff));
+  balls.push({
+    x: pegs[0].x + clampedOff,
+    y: pegs[0].y - 60,
+    vx: (Math.random() - 0.5) * 1.2,
+    vy: 0,
+    trail: [],
+    done: false
+  });
+}
+
+function stepBalls() {
+  for (const b of balls) {
+    if (b.done) continue;
+    b.trail.push({ x: b.x, y: b.y });
+    if (b.trail.length > 14) b.trail.shift();
+
+    b.vy += G;
+    b.vx *= FRIC;
+    b.x  += b.vx;
+    b.y  += b.vy;
+
+    if (b.x < BALL_R)     { b.x = BALL_R;     b.vx =  Math.abs(b.vx) * 0.55; }
+    if (b.x > W - BALL_R) { b.x = W - BALL_R; b.vx = -Math.abs(b.vx) * 0.55; }
+
+    for (const p of pegs) {
+      const dx = b.x - p.x, dy = b.y - p.y;
+      const d  = Math.sqrt(dx*dx + dy*dy);
+      const mn = BALL_R + p.r;
+      if (d < mn && d > 0) {
+        const nx = dx/d, ny = dy/d;
+        b.x += nx * (mn - d);
+        b.y += ny * (mn - d);
+        const dot = b.vx*nx + b.vy*ny;
+        b.vx = (b.vx - 2*dot*nx) * BOUNCE + (Math.random()-0.5)*0.9;
+        b.vy = (b.vy - 2*dot*ny) * BOUNCE;
+        if (b.vy < 0.4) b.vy += 0.4;
+        p.ht = 16;
+      }
+    }
+    for (const p of pegs) { if (p.ht > 0) p.ht--; }
+
+    for (const bk of buckets) {
+      if (!b.done && b.x >= bk.x && b.x <= bk.x + bk.w && b.y + BALL_R >= bk.y) {
+        b.done = true;
+        b.vy = 0;
+        b.vx = 0;
+        bk.fl = 28;
+        // Show winning flash
+        showXPPop(b.x, bk.y, bk.xp);
+        if (bk.xp >= 200) spawnConfetti(b.x, bk.y);
+        onLand(b, bk);
+      }
+    }
+    if (b.y > H + 60) b.done = true;
+  }
+
+  for (const bk of buckets) { if (bk.fl > 0) bk.fl--; }
+
+  // clean up finished balls (keep trail fading)
+  balls.forEach(b => { if (b.done && b.trail.length > 0) b.trail.shift(); });
+  balls = balls.filter(b => !(b.done && b.trail.length === 0));
+
+  const activeBalls = balls.filter(b=>!b.done).length;
+document.getElementById('ballsCounter').textContent =
+    activeBalls + (activeBalls === 1 ? ' BALL IN PLAY' : ' BALLS IN PLAY');
+}
+
+function onLand(ball, bk) {
+  const xp = bk.xp;
+  S.totalXP    += xp;
+  S.gamesPlayed++;
+  if (xp > S.bestDrop) S.bestDrop = xp;
+  if (xp === 500) S.jackpots++;
+
+  addHistory(xp);
+  refreshUI();
+  renderLeaderboard();
+  saveData();
+  S.dropping = false;
+  setPlayBtn(true);
+}
+
+// ─────────────────────────────────────────────────────────────
+// DRAW
+// ─────────────────────────────────────────────────────────────
+const BKT_COLORS = ['#3a3a52','#44486e','#1a6cff','#00c8e0','#f0a500','#00c8e0','#1a6cff','#44486e','#3a3a52'];
+
+function drawFrame() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#0d1121';
+  ctx.fillRect(0, 0, W, H);
+
+  // pegs
+  for (const p of pegs) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+    if (p.ht > 0) {
+      ctx.fillStyle = '#00c8e0';
+      ctx.shadowBlur  = 12; ctx.shadowColor = '#00c8e0';
+    } else {
+      ctx.fillStyle = '#263050';
+      ctx.shadowBlur  = 0;
+    }
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    // shine
+    if (!p.ht) {
+      ctx.beginPath();
+      ctx.arc(p.x - p.r*0.32, p.y - p.r*0.32, p.r*0.32, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(255,255,255,0.13)';
+      ctx.fill();
+    }
+  }
+
+  // buckets
+  for (let i = 0; i < buckets.length; i++) {
+    const bk = buckets[i];
+    const fl = bk.fl / 28;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bk.x+1, bk.y, bk.w-1, bk.h, 6);
+    else ctx.rect(bk.x+1, bk.y, bk.w-1, bk.h);
+    ctx.fillStyle = BKT_COLORS[i] + (fl > 0 ? 'bb' : '44');
+    if (fl > 0) { ctx.shadowBlur = 18*fl; ctx.shadowColor = BKT_COLORS[i]; }
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = BKT_COLORS[i] + (fl > 0 ? 'ff' : '77');
+    ctx.lineWidth   = 1.5;
+    ctx.stroke();
+
+    const fs = Math.max(9, W * 0.014);
+    ctx.fillStyle   = fl > 0 ? '#fff' : (i===4 ? '#f0a500' : (i<=1||i>=7 ? '#555' : '#dde'));
+    ctx.font        = `700 ${fs}px 'Syne', sans-serif`;
+    ctx.textAlign   = 'center';
+    ctx.fillText(bk.xp+'XP', bk.x + bk.w/2, bk.y + bk.h/2 + fs*0.38);
+  }
+
+  // ball trails
+  for (const b of balls) {
+    for (let i = 1; i < b.trail.length; i++) {
+      const a = i / b.trail.length;
+      ctx.beginPath();
+      ctx.moveTo(b.trail[i-1].x, b.trail[i-1].y);
+      ctx.lineTo(b.trail[i].x,   b.trail[i].y);
+      ctx.strokeStyle = `rgba(26,108,255,${a*0.35})`;
+      ctx.lineWidth   = BALL_R * 0.55;
+      ctx.lineCap     = 'round';
+      ctx.stroke();
+    }
+  }
+
+  // balls
+  for (const b of balls) {
+    if (b.done) continue;
+    // glow halo
+    const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, BALL_R*2.2);
+    g.addColorStop(0, 'rgba(0,200,224,0.25)');
+    g.addColorStop(1, 'rgba(26,108,255,0)');
+    ctx.beginPath(); ctx.arc(b.x, b.y, BALL_R*2.2, 0, Math.PI*2);
+    ctx.fillStyle = g; ctx.fill();
+
+    // body
+    const bg = ctx.createRadialGradient(b.x-BALL_R*0.3, b.y-BALL_R*0.3, 0, b.x, b.y, BALL_R);
+    bg.addColorStop(0, '#90e8ff');
+    bg.addColorStop(0.45, '#1a80ff');
+    bg.addColorStop(1, '#001844');
+    ctx.beginPath(); ctx.arc(b.x, b.y, BALL_R, 0, Math.PI*2);
+    ctx.fillStyle   = bg;
+    ctx.shadowBlur  = 10; ctx.shadowColor = '#00c8e0';
+    ctx.fill();
+    ctx.shadowBlur  = 0;
+  }
+}
+
+let lastTs = 0;
+function loop(ts) {
+  if (ts - lastTs >= 16) { stepBalls(); drawFrame(); lastTs = ts; }
+  requestAnimationFrame(loop);
+}
+
+// ─────────────────────────────────────────────────────────────
+// WALLET MODAL
+// ─────────────────────────────────────────────────────────────
+
+const WALLETS = [
+  {
+    id: 'rabby',
+    name: 'Rabby Wallet',
+    icon: 'https://raw.githubusercontent.com/RabbyHub/Rabby/develop/src/assets/images/icon-128.png',
+    color: '#8b5cf6',
+    detect: () => !!(window.ethereum?.isRabby || window.rabby),
+    connect: connectGenericEVM,
+    install: 'https://rabby.io'
+  },
+  {
+    id: 'metamask',
+    name: 'MetaMask',
+    icon: 'https://upload.wikimedia.org/wikipedia/commons/3/36/MetaMask_Fox.svg',
+    color: '#f6851b',
+    detect: () => !!(window.ethereum?.isMetaMask && !window.ethereum?.isRabby && !window.coinbaseWalletExtension),
+    connect: connectGenericEVM,
+    install: 'https://metamask.io'
+  },
+  {
+    id: 'coinbase',
+    name: 'Coinbase Wallet',
+    icon: `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230052ff'/><circle cx='50' cy='50' r='35' fill='white'/><circle cx='50' cy='50' r='22' fill='%230052ff'/></svg>`,
+    color: '#0052ff',
+    detect: () => !!(window.ethereum?.isCoinbaseWallet || window.coinbaseWalletExtension),
+    connect: connectGenericEVM,
+    install: 'https://www.coinbase.com/wallet'
+  },
+  {
+    id: 'other',
+    name: 'Other EVM Wallet',
+    icon: `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%234a88ff'/><text y='.9em' font-size='70' x='10'>🌐</text></svg>`,
+    color: '#4a88ff',
+    detect: () => !!(window.ethereum && !window.ethereum.isRabby && !window.ethereum.isMetaMask && !window.ethereum.isCoinbaseWallet),
+    connect: connectGenericEVM,
+    install: null
+  }
+];
+ 
+
+function openWalletModal() {
+  if (S.connected) return;
+  buildWalletList();
+  document.getElementById('walletModal').classList.add('open');
+}
+function closeWalletModal(e) {
+  if (e.target.id === 'walletModal') document.getElementById('walletModal').classList.remove('open');
+}
+function closeWalletModalBtn() {
+  document.getElementById('walletModal').classList.remove('open');
+}
+
+function buildWalletList() {
+  const el = document.getElementById('walletList');
+  el.innerHTML = '';
+  WALLETS.forEach(w => {
+    const detected = w.detect();
+    const div = document.createElement('div');
+    div.className = 'wallet-option';
+    div.innerHTML = `
+      <div class="wallet-option-left">
+        <img src="${w.icon}" class="wallet-logo" style="background:${w.color}22;border:1px solid ${w.color}44;padding:4px;border-radius:10px;" onerror="this.style.display='none'" />
+        <div>
+          <div class="wallet-name">${w.name}</div>
+        </div>
+      </div>
+      <span class="wallet-status ${detected ? 'detected' : 'not-installed'}">
+        ${detected ? '● Detected' : w.install ? 'Not Installed' : 'Not Detected'}
+      </span>`;
+    div.onclick = () => {
+      if (detected) { w.connect(w); }
+      else if (w.install) { window.open(w.install,'_blank'); }
+      else { connectDemoMode(); }
+    };
+    el.appendChild(div);
+  });
+}
+
+async function connectGenericEVM(wallet) {
+  if (typeof window.ethereum === 'undefined') {
+    connectDemoMode(); return;
+  }
+  try {
+    const accounts = await window.ethereum.request({ method:'eth_requestAccounts' });
+    S.wallet = accounts[0];
+    try {
+      await window.ethereum.request({ method:'wallet_switchEthereumChain', params:[{chainId:'0x14a34'}] });
+    } catch(sw) {
+      if (sw.code === 4902) {
+        await window.ethereum.request({
+          method:'wallet_addEthereumChain',
+          params:[{ chainId:'0x14a34', chainName:'Base Sepolia',
+            nativeCurrency:{name:'ETH',symbol:'ETH',decimals:18},
+            rpcUrls:['https://sepolia.base.org'],
+            blockExplorerUrls:['https://sepolia.basescan.org'] }]
+        });
+      }
+    }
+    S.connected = true;
+    document.getElementById('walletModal').classList.remove('open');
+    onConnected();
+  } catch(e) { console.error(e); }
+}
+
+function connectDemoMode() {
+  S.wallet = '0x' + [...Array(40)].map(()=>Math.floor(Math.random()*16).toString(16)).join('');
+  S.connected = true;
+  document.getElementById('walletModal').classList.remove('open');
+  onConnected();
+}
+
+function walletBtnClick() {
+  if (S.connected) {
+    S.connected = false;
+    S.wallet = null;
+    S.totalXP = 0;
+    S.gamesPlayed = 0;
+    S.bestDrop = 0;
+    S.jackpots = 0;
+    S.history = [];
+    S.playsLeft = 3;
+    const btn = document.getElementById('walletBtn');
+    btn.innerHTML = `<svg class="wallet-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 14a1 1 0 1 1-2 0 1 1 0 0 1 2 0z" fill="currentColor"/><path d="M22 11V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2"/></svg> Connect Wallet`;
+    btn.classList.remove('connected');
+    document.getElementById('profileAddr').classList.remove('show');
+    refreshUI();
+    renderLeaderboard();
+    updatePlaysUI();
+  } else {
+    openWalletModal();
+  }
+}
+
+function onConnected() {
+  const btn = document.getElementById('walletBtn');
+  btn.innerHTML = `<svg class="wallet-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 14a1 1 0 1 1-2 0 1 1 0 0 1 2 0z" fill="currentColor"/></svg>
+    ${S.wallet.slice(0,6)}...${S.wallet.slice(-4)}`;
+  btn.classList.add('connected');
+
+  const pa = document.getElementById('profileAddr');
+  document.getElementById('addrText').textContent = S.wallet.slice(0,10)+'...'+S.wallet.slice(-6);
+  pa.classList.add('show');
+
+  loadData();
+  refreshUI();
+  renderLeaderboard();
+  syncPlayerFromChain();
+}
+
+// ─────────────────────────────────────────────────────────────
+// PLAY FLOW
+// ─────────────────────────────────────────────────────────────
+
+async function handlePlay() {
+  if (S.dropping) return;
+  if (!S.connected) { openWalletModal(); return; }
+  if (S.playsLeft <= 0) return;
+
+  S.dropping = true;
+  setPlayBtn(false);
+  await syncPlayerFromChain();
+  if (S.playsLeft <= 0) {
+    showTX('err', 'No plays left — wait for refill');
+    setTimeout(() => hideTX(), 3000);
+    S.dropping = false;
+    setPlayBtn(true);
+    return;
+  }
+
+  const usdVal = ETH_PRICE_USD > 0 ? (0.000005 * ETH_PRICE_USD).toFixed(4) : '~0.01';
+
+  try {
+    const weiValue = BigInt('5000000000000'); // 0.000005 ETH in wei
+    const txHash = await window.ethereum.request({
+      method: 'eth_sendTransaction',
+      params: [{
+        from: S.wallet,
+        to: CONTRACT_ADDRESS,
+        value: '0x' + weiValue.toString(16),
+        data: '0x93e84cd9',
+        chainId: '0x14a34',
+        gas: '0x186A0',
+      }]
+    });
+
+    // TX submitted silently
+
+    await listenForResult(txHash);
+
+  } catch(e) {
+    console.error(e);
+    showTX('err', 'Transaction rejected');
+    setTimeout(() => hideTX(), 3000);
+    S.dropping = false;
+    setPlayBtn(true);
+  }
+}
+
+async function listenForResult(txHash) {
+  try {
+    let receipt = null;
+    let attempts = 0;
+    while (!receipt && attempts < 30) {
+      await sleep(1000);
+      attempts++;
+      try {
+        receipt = await window.ethereum.request({
+          method: 'eth_getTransactionReceipt',
+          params: [txHash]
+        });
+      } catch(e) {}
+    }
+
+    // Check transaction actually succeeded
+    if (!receipt || receipt.status === '0x0') {
+      showTX('err', 'Transaction failed on chain');
+      setTimeout(() => hideTX(), 3000);
+      S.dropping = false;
+      setPlayBtn(true);
+      return;
+    }
+
+    // Only drop ball if TX succeeded
+    S.playsLeft = Math.max(0, S.playsLeft - 1);
+    updatePlaysUI();
+    startRefillTimer();
+    const jitter = (Math.random() - 0.5) * SPACING * 0.5;
+    spawnBall(jitter);
+    await syncPlayerFromChain();
+
+  } catch(e) {
+    console.error(e);
+    showTX('err', 'Something went wrong');
+    setTimeout(() => hideTX(), 3000);
+    S.dropping = false;
+    setPlayBtn(true);
+  }
+}
+
+ 
+
+async function syncPlayerFromChain() {
+  try {
+    if (!S.wallet || !window.ethereum) return;
+
+    // getPlayer(address) selector = 0x19525680
+    const data = '0x19525680' + S.wallet.slice(2).padStart(64, '0');
+    const result = await window.ethereum.request({
+      method: 'eth_call',
+      params: [{ to: CONTRACT_ADDRESS, data }, 'latest']
+    });
+
+    if (result && result !== '0x' && result.length >= 322) {
+      const totalXP     = parseInt(result.slice(2, 66), 16);
+      const gamesPlayed = parseInt(result.slice(66, 130), 16);
+      const bestDrop    = parseInt(result.slice(130, 194), 16);
+      const playsLeft   = parseInt(result.slice(194, 258), 16);
+      const nextRefill  = parseInt(result.slice(258, 322), 16);
+
+      // Contract is source of truth — always override local
+      // Only update if contract has MORE data than local
+      if (totalXP >= S.totalXP) S.totalXP = totalXP;
+      if (gamesPlayed >= S.gamesPlayed) S.gamesPlayed = gamesPlayed;
+      if (bestDrop >= S.bestDrop) S.bestDrop = bestDrop;
+      S.playsLeft = Math.min(playsLeft, S.maxPlays);
+
+      refreshUI();
+      updatePlaysUI();
+      renderLeaderboard();
+      saveData();
+
+      // Start refill timer if needed
+      if (S.playsLeft < S.maxPlays) {
+        if (nextRefill > 0) {
+          S.refillSecsLeft = nextRefill;
+        } else {
+          S.refillSecsLeft = 180;
+        }
+        document.getElementById('refillTimer').classList.remove('hidden');
+        renderRefillCountdown();
+        if (!S.refillInterval) startRefillTimer();
+      } else {
+        document.getElementById('refillTimer').classList.add('hidden');
+        if (S.refillInterval) {
+          clearInterval(S.refillInterval);
+          S.refillInterval = null;
+        }
+      }
+    }
+  } catch(e) {
+    console.error('Chain sync failed:', e);
+  }
+}
+
+
+function keccak256ToSelector(sig) {
+  // Simple function selector — first 4 bytes of keccak256
+  const encoder = new TextEncoder();
+  const data = encoder.encode(sig);
+  return Array.from(data).map(b => b.toString(16).padStart(2,'0')).join('').slice(0, 8);
+}
+
+function setPlayBtn(enabled) {
+  const btn = document.getElementById('playBtn');
+  if (!enabled && S.dropping) {
+    btn.disabled = true;
+    btn.className = 'play-btn';
+    btn.innerHTML = `<div class="tx-spin"></div> CONFIRMING...`;
+  } else if (S.playsLeft <= 0) {
+    btn.disabled = true;
+    btn.className = 'play-btn countdown';
+    const m = Math.floor(S.refillSecsLeft / 60);
+    const s = S.refillSecsLeft % 60;
+    btn.innerHTML = `⏱ Next play in <span id="btnCountdown">${m}:${String(s).padStart(2,'0')}</span>`;
+  } else {
+    btn.disabled = false;
+    btn.className = 'play-btn';
+    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> PLAY`;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// PLAYS + TIMER
+// ─────────────────────────────────────────────────────────────
+function updatePlaysUI() {
+  const pct = (S.playsLeft / S.maxPlays) * 100;
+  document.getElementById('playsCount').textContent = S.playsLeft;
+  document.getElementById('playsCircle').style.setProperty('--pct', pct);
+
+  const btn = document.getElementById('playBtn');
+  if (S.dropping) return;
+
+  if (S.playsLeft <= 0) {
+    btn.disabled = true;
+    btn.className = 'play-btn countdown';
+    const m = Math.floor(S.refillSecsLeft / 60);
+    const s = S.refillSecsLeft % 60;
+    btn.innerHTML = `⏱ Next play in <span id="btnCountdown">${m}:${String(s).padStart(2,'0')}</span>`;
+  } else {
+    btn.disabled = false;
+    btn.className = 'play-btn';
+    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> PLAY`;
+  }
+}
+
+function startRefillTimer() {
+  if (S.playsLeft >= S.maxPlays) return;
+  if (S.refillInterval) return;
+
+  S.refillSecsLeft = 180;
+  document.getElementById('refillTimer').classList.remove('hidden');
+  renderRefillCountdown();
+
+  S.refillInterval = setInterval(() => {
+    S.refillSecsLeft--;
+    renderRefillCountdown();
+
+    if (S.refillSecsLeft <= 0) {
+      S.playsLeft = Math.min(S.playsLeft + 1, S.maxPlays);
+      clearInterval(S.refillInterval);
+      S.refillInterval = null;
+
+      updatePlaysUI();
+
+      if (S.playsLeft < S.maxPlays) {
+        S.refillSecsLeft = 180;
+        S.refillInterval = setInterval(arguments.callee, 1000);
+        renderRefillCountdown();
+      } else {
+        document.getElementById('refillTimer').classList.add('hidden');
+      }
+    }
+  }, 1000);
+}
+
+function renderRefillCountdown() {
+  const m = Math.floor(S.refillSecsLeft / 60);
+  const s = S.refillSecsLeft % 60;
+  const str = m + ':' + String(s).padStart(2,'0');
+
+  // Update sidebar timer
+  const el = document.getElementById('refillCountdown');
+  if (el) el.textContent = str;
+
+  // Update play button timer only if plays are 0
+  if (S.playsLeft <= 0) {
+    const btn = document.getElementById('playBtn');
+    btn.disabled = true;
+    btn.className = 'play-btn countdown';
+    btn.innerHTML = `⏱ Next play in <span id="btnCountdown">${str}</span>`;
+  } else {
+    // Plays refilled — re-enable button, hide timer
+    const btn = document.getElementById('playBtn');
+    if (!S.dropping) {
+      btn.disabled = false;
+      btn.className = 'play-btn';
+      btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> PLAY`;
+    }
+    document.getElementById('refillTimer').classList.add('hidden');
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// TX HELPERS
+// ─────────────────────────────────────────────────────────────
+function showTX(type, msg) {
+  const bar = document.getElementById('txBar');
+  const spin = document.getElementById('txSpin');
+  bar.className = 'tx-bar show ' + (type==='pending'?'pending':type==='ok'?'ok':'err');
+  document.getElementById('txMsg').textContent = msg;
+  spin.style.display = type === 'pending' ? 'block' : 'none';
+}
+function hideTX() { document.getElementById('txBar').className = 'tx-bar'; }
+
+async function waitReceipt(tx, retries=30) {
+  for (let i=0; i<retries; i++) {
+    await sleep(1000);
+    try {
+      const r = await window.ethereum.request({ method:'eth_getTransactionReceipt', params:[tx] });
+      if (r?.blockNumber) return r;
+    } catch(e){}
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// UI REFRESH
+// ─────────────────────────────────────────────────────────────
+function refreshUI() {
+  countUp('xpBig', S.totalXP);
+  countUp('headerXP', S.totalXP);
+
+  let lvl = 1;
+  for (let i=0; i<LEVELS.length-1; i++) { if (S.totalXP >= LEVELS[i]) lvl=i+1; }
+  const lvlXP = LEVELS[lvl-1]||0;
+  const nxtXP = LEVELS[lvl]||(lvlXP+15000);
+  const pct   = Math.min(100,((S.totalXP-lvlXP)/(nxtXP-lvlXP))*100);
+
+  document.getElementById('lvlLabel').textContent = 'Level ' + lvl;
+  document.getElementById('lvlNext').textContent = lvl >= LEVELS.length ? '✦ MAX LEVEL' : '→ ' + nxtXP.toLocaleString() + ' XP';
+  document.getElementById('xpFill').style.width   = pct + '%';
+
+  document.getElementById('stGames').textContent    = S.gamesPlayed;
+  document.getElementById('stBest').textContent     = S.bestDrop > 0 ? S.bestDrop + ' XP' : '—';
+  document.getElementById('stJackpots').textContent = S.jackpots;
+  const avg = S.gamesPlayed > 0 ? Math.round(S.totalXP / S.gamesPlayed) : 0;
+  document.getElementById('stAvg').textContent = S.gamesPlayed > 0 ? avg + ' XP' : '—';
+}
+
+function countUp(id, target) {
+  const el = document.getElementById(id);
+  const start = parseInt(el.textContent.replace(/,/g,''))||0;
+  if (start === target) return;
+  const dur = 700, t0 = performance.now();
+  const step = (now) => {
+    const t = Math.min(1,(now-t0)/dur);
+    const e = 1 - Math.pow(1-t,3);
+    el.textContent = Math.round(start+(target-start)*e).toLocaleString();
+    if (t<1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function addHistory(xp) {
+  const list = document.getElementById('historyList');
+  if (S.history.length === 0) list.innerHTML = '';
+  S.history.unshift(xp);
+  if (S.history.length > 25) S.history.pop();
+
+  const cls = xp>=500?'top':xp>=100?'mid':'low';
+  const label = xp>=500?'🏆 Jackpot':xp>=200?'⚡ Great':xp>=100?'✦ Good':'• Drop';
+  const item = document.createElement('div');
+  item.className = 'history-item';
+  item.innerHTML = `<span class="h-label">${label}</span><span class="h-xp ${cls}">+${xp} XP</span>`;
+  list.insertBefore(item, list.firstChild);
+  while (list.children.length > 20) list.removeChild(list.lastChild);
+}
+
+const MOCK_LB = [];
+
+function renderLeaderboard() {
+  const lb = document.getElementById('leaderboard');
+  if (!S.wallet || S.totalXP === 0) {
+    lb.innerHTML = '<div style="text-align:center;color:var(--text3);font-size:0.72rem;font-family:\'DM Mono\',monospace;padding:18px 0">Play to appear on leaderboard</div>';
+    return;
+  }
+
+  const short = S.wallet.slice(0,6)+'...'+S.wallet.slice(-4);
+  const data = [{ addr: short, xp: S.totalXP }];
+  const rcls = ['r1','r2','r3','rn','rn'];
+  const rmed = ['🥇','🥈','🥉','4','5'];
+
+  lb.innerHTML = data.map((p,i)=>`
+    <div class="lb-item">
+      <div class="lb-rank ${rcls[i]}">${rmed[i]}</div>
+      <div class="lb-addr">${p.addr}</div>
+      <div class="lb-xp">${p.xp.toLocaleString()}</div>
+    </div>`).join('');
+}
+
+// ─────────────────────────────────────────────────────────────
+// EFFECTS
+// ─────────────────────────────────────────────────────────────
+function showXPPop(x, y, xp) {
+  const pop = document.createElement('div');
+  pop.className = 'xp-popup';
+  const r = canvas.getBoundingClientRect();
+  pop.style.left = (r.left + x - 28) + 'px';
+  pop.style.top  = (r.top  + y - 24) + 'px';
+  pop.textContent = '+' + xp + ' XP';
+  if (xp >= 500) { pop.style.fontSize='2.3rem'; pop.style.color='#ffc940'; }
+  else if (xp >= 200) { pop.style.color='#00c8e0'; }
+  document.body.appendChild(pop);
+  setTimeout(()=>pop.remove(), 1700);
+}
+
+function spawnConfetti(x, y) {
+  const cols = ['#f0a500','#00c8e0','#1a6cff','#00c97a','#ff4757','#fff'];
+  const r    = canvas.getBoundingClientRect();
+  for (let i=0; i<22; i++) {
+    setTimeout(()=>{
+      const p = document.createElement('div');
+      p.className = 'confetti-p';
+      p.style.cssText = `left:${r.left+x+(Math.random()-0.5)*70}px;top:${r.top+y-10}px;
+        width:${5+Math.random()*5}px;height:${5+Math.random()*5}px;
+        background:${cols[Math.floor(Math.random()*cols.length)]};
+        animation-duration:${0.8+Math.random()*0.7}s;
+        animation-delay:${Math.random()*0.25}s;
+        transform:rotate(${Math.random()*360}deg)`;
+      document.body.appendChild(p);
+      setTimeout(()=>p.remove(), 2000);
+    }, i*25);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// PERSIST
+// ─────────────────────────────────────────────────────────────
+function saveData() {
+  if (!S.wallet) return;
+  localStorage.setItem('ba_'+S.wallet.slice(0,10), JSON.stringify({
+    totalXP:S.totalXP, gamesPlayed:S.gamesPlayed,
+    bestDrop:S.bestDrop, jackpots:S.jackpots, history:S.history.slice(0,15)
+  }));
+}
+function loadData() {
+  if (!S.wallet) return;
+  const raw = localStorage.getItem('ba_'+S.wallet.slice(0,10));
+  if (!raw) return;
+  const d = JSON.parse(raw);
+  S.totalXP=d.totalXP||0; S.gamesPlayed=d.gamesPlayed||0;
+  S.bestDrop=d.bestDrop||0; S.jackpots=d.jackpots||0;
+  S.history=d.history||[];
+  refreshUI();
+  if (S.history.length) {
+    document.getElementById('historyList').innerHTML='';
+    [...S.history].reverse().forEach(xp=>addHistory(xp));
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// INIT
+// ─────────────────────────────────────────────────────────────
+function sleep(ms) { return new Promise(r=>setTimeout(r,ms)); }
+
+window.addEventListener('resize',()=>{ clearTimeout(window._rt); window._rt=setTimeout(resize,80); });
+resize();
+renderLeaderboard();
+updatePlaysUI();
+requestAnimationFrame(loop);
+
+// Demo auto-connect (remove in production)
+fetchEthPrice();
+</script>
+</body>
+</html>
